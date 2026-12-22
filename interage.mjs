@@ -1,0 +1,31 @@
+import { createRequire } from 'module'; import http from 'http'; import fs from 'fs'; import path from 'path';
+const require = createRequire('/opt/npm-tools/node_modules/'); const { chromium } = require('playwright');
+const root='/home/claude/cavalo', tipos={'.html':'text/html','.js':'text/javascript'};
+const srv=http.createServer((q,r)=>{const f=path.join(root,q.url.split('?')[0]);fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);r.end();}else{r.writeHead(200,{'content-type':tipos[path.extname(f)]||'application/octet-stream'});r.end(d);}});}).listen(8124);
+const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const [W,H]=(process.argv[2]||'1400x860').split('x').map(Number);
+const p=await b.newPage({viewport:{width:W,height:H}});
+const erros=[]; p.on('pageerror',e=>erros.push(e.message)); p.on('console',m=>{if(m.type()==='error'&&!m.text().includes('ERR_FAILED'))erros.push(m.text());});
+await p.route('https://cdn.jsdelivr.net/npm/three@0.170.0/**',rt=>rt.fulfill({path:rt.request().url().replace('https://cdn.jsdelivr.net/npm/three@0.170.0/',root+'/node_modules/three/'),contentType:'text/javascript'}));
+await p.route('https://fonts.g*/**',rt=>rt.abort());
+await p.goto('http://localhost:8124/index.html'); await p.waitForFunction(()=>window.__cavalo&&!document.getElementById('carga'),null,{timeout:120000});
+const S=()=>p.evaluate(()=>({sel:__cavalo.estado.sel,modo:__cavalo.estado.modo,ficha:!document.getElementById('ficha').hidden,hover:__cavalo.estado.hover}));
+const cx=W*0.6, cy=H*0.47;
+await p.mouse.move(cx,cy); await p.waitForTimeout(400); console.log('hover',await S());
+await p.mouse.click(cx,cy); await p.waitForTimeout(300); console.log('clique',await S());
+await p.screenshot({path:'shots/z1_sel.jpg',type:'jpeg',quality:80});
+if(W>900){
+await p.click('#aIsolar'); await p.waitForTimeout(300); await p.screenshot({path:'shots/z2_isolar.jpg',type:'jpeg',quality:80});
+await p.click('#aIsolar'); await p.click('#fFecha');
+await p.click('[data-modo=percurso]'); await p.waitForTimeout(1300); await p.click('#pProx'); await p.waitForTimeout(1300); await p.click('#pProx'); await p.waitForTimeout(1400);
+console.log('percurso',await S()); await p.screenshot({path:'shots/z3_perc.jpg',type:'jpeg',quality:80});
+await p.click('[data-modo=quiz]'); await p.waitForTimeout(1400);
+const alvo=await p.evaluate(()=>document.getElementById('qAlvo').textContent); 
+await p.mouse.click(cx,cy); await p.waitForTimeout(300); console.log('quiz',alvo,'|',await p.evaluate(()=>document.getElementById('qRet').textContent));
+await p.click('#qPular'); await p.waitForTimeout(1500); await p.screenshot({path:'shots/z4_quiz.jpg',type:'jpeg',quality:80});
+await p.click('[data-modo=corte]'); await p.selectOption('#cEixo','z'); await p.click('[data-vista=esq]'); await p.waitForTimeout(1300); await p.screenshot({path:'shots/z5_sagital.jpg',type:'jpeg',quality:80});
+await p.click('[data-modo=explorar]'); await p.fill('#busca','ceco'); await p.waitForTimeout(200); console.log('busca',await p.evaluate(()=>[...document.querySelectorAll('.item')].filter(b=>!b.hidden&&!b.closest('.sis').hidden).map(b=>b.textContent)));
+} else { await p.click('#abrePainel'); await p.waitForTimeout(200); await p.screenshot({path:'shots/z6_mobile_painel.jpg',type:'jpeg',quality:80}); }
+const fps=await p.evaluate(()=>new Promise(r=>{let n=0;const t0=performance.now();(function f(){n++;performance.now()-t0<1500?requestAnimationFrame(f):r(n/1.5)})()}));
+console.log('fps(swiftshader)',fps.toFixed(1),'erros',erros);
+await b.close(); srv.close();
